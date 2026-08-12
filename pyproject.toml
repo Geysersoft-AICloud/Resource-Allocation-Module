@@ -1,0 +1,21 @@
+[project]
+name = "aae-resource-allocation"
+version = "0.1.0"
+description = "AAE 자원 할당 모듈 - GPU 자원 할당/회수/재배치 정책 판단(DPE), Human-in-the-Loop 승인 게이트웨이, 실행/검증/원복(HEAL)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "Geyser Soft AAE Team" }]
+
+# 표준 라이브러리만 사용
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = { find = { include = ["src*"] } }
