@@ -31,7 +31,11 @@ def _request(method: str, path: str, body: dict | None = None) -> dict:
         "Accept": "application/json",
     }
     if data is not None:
-        headers["Content-Type"] = "application/json"
+        # K8s API는 PATCH에 application/json을 주면 415를 던진다. strategic-merge-patch 필수
+        headers["Content-Type"] = (
+            "application/strategic-merge-patch+json" if method == "PATCH"
+            else "application/json"
+        )
     req = Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, context=_ssl_ctx(), timeout=config.K8S_TIMEOUT_SECONDS) as resp:
