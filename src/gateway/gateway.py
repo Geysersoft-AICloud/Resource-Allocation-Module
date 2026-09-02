@@ -176,8 +176,13 @@ def has_active_policy(target_node: str | None, policy_type) -> bool:
 
 
 def _parse_created_at(value: str) -> float | None:
+    # created_at은 UTC aware ISO 문자열. 예전에 time.mktime(strptime(...))으로 파싱했다가
+    # 로컬 TZ로 해석돼서 서버 TZ에 따라 타임아웃이 몇 시간씩 어긋났음. 반드시 aware로 비교.
     try:
-        return time.mktime(time.strptime(value[:19], "%Y-%m-%d %H:%M:%S"))
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
     except Exception:
         return None
 
