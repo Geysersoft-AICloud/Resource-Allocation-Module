@@ -162,13 +162,18 @@ def create_pod(manifest: dict, namespace: str = "default") -> dict:
 
 def get_latest_gpu_utilization(node_id: str, minutes: int = 5) -> float | None:
     """최근 N분 평균 gpu_utilization. 데이터 없으면 None."""
+    # node_id는 외부 입력이라 f-string으로 박지 말고 CH 파라미터 바인딩으로 넘긴다
     query = (
         f"SELECT avg(value) FROM {config.CLICKHOUSE_GPU_TABLE} "
-        f"WHERE node_id = '{node_id}' AND metric_name = 'gpu_utilization' "
-        f"AND event_time >= now() - INTERVAL {int(minutes)} MINUTE"
+        "WHERE node_id = {node:String} AND metric_name = 'gpu_utilization' "
+        "AND event_time >= now() - INTERVAL {minutes:UInt32} MINUTE"
     )
     sep = "&" if "?" in config.CLICKHOUSE_HTTP_URL else "?"
-    url = config.CLICKHOUSE_HTTP_URL + sep + urlencode({"query": query})
+    url = config.CLICKHOUSE_HTTP_URL + sep + urlencode({
+        "query": query,
+        "param_node": node_id,
+        "param_minutes": str(int(minutes)),
+    })
     try:
         req = Request(url, method="GET")
         with urllib.request.urlopen(req, timeout=5) as resp:
