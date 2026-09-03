@@ -1,8 +1,15 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
+
+# data/*.jsonl 오염 방지. 임시 디렉토리로 격리
+from src import config as _config
+_tmpdir = tempfile.mkdtemp(prefix="allocation-heal-test-")
+_config.GATEWAY_STATE_PATH = os.path.join(_tmpdir, "gateway-state.jsonl")
+_config.HEAL_FAILED_ACTIONS_PATH = os.path.join(_tmpdir, "failed-actions.jsonl")
 
 from src.models import (
     PolicyCandidate, PolicyType, RiskLevel, PolicyStatus,

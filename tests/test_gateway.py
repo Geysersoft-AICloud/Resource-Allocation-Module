@@ -1,7 +1,15 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import tempfile
 import unittest
+
+# 운영 상태 파일(data/gateway-state.jsonl)에 쓰면 안 됨. 한번 오염되면 데몬 재시작 때
+# 더미 정책이 복원돼서 실행까지 된다. src.gateway import 전에 경로를 바꿔둔다.
+from src import config as _config
+_config.GATEWAY_STATE_PATH = os.path.join(
+    tempfile.mkdtemp(prefix="allocation-gw-test-"), "gateway-state.jsonl"
+)
 
 from src.models import PolicyCandidate, PolicyType, RiskLevel, PolicyStatus
 from src.gateway import gateway
