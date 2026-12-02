@@ -1,0 +1,33 @@
+
+TARGET_MISSING = "TARGET_MISSING"
+POD_NOT_FOUND = "POD_NOT_FOUND"
+POD_NO_OWNER = "POD_NO_OWNER"
+
+K8S_ERROR = "K8S_ERROR"
+ROLLBACK_FAILED = "ROLLBACK_FAILED"
+INTERRUPTED = "INTERRUPTED"
+ORCHESTRATOR_FAILED = "ORCHESTRATOR_FAILED"
+
+VERIFY_TIMEOUT = "VERIFY_TIMEOUT"
+VERIFY_NO_UID = "VERIFY_NO_UID"
+VERIFY_INCONCLUSIVE = "VERIFY_INCONCLUSIVE"
+FEEDBACK_TIMEOUT = "FEEDBACK_TIMEOUT"
+
+ANOMALY_RESOLVED = "ANOMALY_RESOLVED"
+NO_CANDIDATES = "NO_CANDIDATES"
+REPORT_ONLY = "REPORT_ONLY"
+MANUAL_ROLLBACK = "MANUAL_ROLLBACK"
+DRY_RUN = "DRY_RUN"
+VIRTUAL_TARGET = "VIRTUAL_TARGET"
+RESTART_NOT_RESUMED = "RESTART_NOT_RESUMED"
+
+
+def format_reason(code: str, detail: str = "") -> str:
+    return f"{code}: {detail}" if detail else code
+
+
+def code_of(reason: str | None) -> str:
+    if not reason:
+        return ""
+    head = reason.split(":", 1)[0].strip()
+    return head if head.isupper() and head.replace("_", "").isalnum() else ""

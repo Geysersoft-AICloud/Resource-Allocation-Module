@@ -1,4 +1,3 @@
-"""공통 데이터 모델. 표준 라이브러리 dataclass만 사용."""
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from enum import Enum
@@ -12,12 +11,13 @@ def utc_now_str() -> str:
 class NodeResource:
     name: str
     ready: bool
-    cpu_allocatable: str           # e.g. "32"
-    memory_allocatable: str        # e.g. "128Gi"
-    gpu_allocatable: int           # nvidia.com/gpu allocatable
-    gpu_requested: int = 0         # Running Pod들이 요청한 GPU 합
+    cpu_allocatable: str
+    memory_allocatable: str
+    gpu_allocatable: int
+    gpu_requested: int = 0
     pod_count: int = 0
-    unschedulable: bool = False    # cordon 여부 (spec.unschedulable)
+    unschedulable: bool = False
+    scale_state: str = ""
 
     @property
     def gpu_free(self) -> int:
@@ -32,29 +32,64 @@ class PodInfo:
     name: str
     namespace: str
     node_name: str
-    phase: str              # Pending / Running / Succeeded / Failed / Unknown
+    phase: str
     gpu_requested: int = 0
     labels: dict = field(default_factory=dict)
     created_at: str = ""
+    uid: str = ""
+    owner_kind: str = ""
+    owner_name: str = ""
+    ready: bool = False
+    deleting: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
 class PolicyType(str, Enum):
-    SCALE_OUT = "scale_out"           # GPU 자원 추가 할당 (1차년도는 KETI 요청 기록만)
-    SCALE_IN = "scale_in"             # 유휴 GPU 자원 회수
-    REBALANCE = "rebalance"           # 워크로드 재배치
+    SCALE_OUT = "scale_out"
+    SCALE_IN = "scale_in"
+    REBALANCE = "rebalance"
     POD_RESTART = "pod_restart"
-    NODE_CORDON = "node_cordon"       # 신규 스케줄링 차단. 고위험
-    MONITOR_ONLY = "monitor_only"     # 모니터링 강화만
+    NODE_CORDON = "node_cordon"
+    MONITOR_ONLY = "monitor_only"
     NO_ACTION = "no_action"
+    POD_FORCE_DELETE = "pod_force_delete"
+    POD_CLEANUP = "pod_cleanup"
+    DAEMON_POD_RESTART = "daemon_pod_restart"
+    MEMORY_LIMIT_RAISE = "memory_limit_raise"
+    REPLICA_SCALE_OUT = "replica_scale_out"
+    WORKLOAD_ROLLBACK = "workload_rollback"
+    ROLLOUT_RESTART = "rollout_restart"
+    HPA_MAX_RAISE = "hpa_max_raise"
+    QUOTA_RAISE = "quota_raise"
+    PVC_EXPAND = "pvc_expand"
+    NODE_DRAIN = "node_drain"
+    IDLE_POD_EVICT = "idle_pod_evict"
+    NODE_SCALE_OUT = "node_scale_out"
+    NODE_SCALE_IN = "node_scale_in"
+    NODE_UNCORDON = "node_uncordon"
+    MISSCHEDULED_POD_DELETE = "misscheduled_pod_delete"
+    JOB_POD_KILL = "job_pod_kill"
+    CRONJOB_RUN_ONCE = "cronjob_run_once"
+    JOB_RERUN = "job_rerun"
+    CRONJOB_FORBID = "cronjob_forbid"
+    CPU_LIMIT_RAISE = "cpu_limit_raise"
+    JOB_CLEANUP = "job_cleanup"
+    QUOTA_RECLAIM = "quota_reclaim"
+    LOW_PRIORITY_EVICT = "low_priority_evict"
+    REQUESTS_ADJUST = "requests_adjust"
+    DELEGATE_NOTICE = "delegate_notice"
+    STATEFULSET_RECREATE = "statefulset_recreate"
+    IMAGE_PREPULL = "image_prepull"
+    DIAGNOSE = "diagnose"
+    GUIDE_NOTICE = "guide_notice"
 
 
 class RiskLevel(str, Enum):
-    LOW = "low"        # 자동 실행
-    MEDIUM = "medium"  # 관리자 승인
-    HIGH = "high"      # 관리자 승인 (cordon, 대규모 재배치)
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
 
 
 class PolicyStatus(str, Enum):
@@ -63,16 +98,17 @@ class PolicyStatus(str, Enum):
     AWAITING_APPROVAL = "awaiting_approval"
     APPROVED = "approved"
     REJECTED = "rejected"
-    ESCALATED = "escalated"       # 승인 타임아웃
+    CANCELLED = "cancelled"
+    ESCALATED = "escalated"
     EXECUTING = "executing"
     EXECUTED = "executed"
+    VERIFIED = "verified"
     FAILED = "failed"
     ROLLED_BACK = "rolled_back"
 
 
 @dataclass
 class PolicyCandidate:
-    """DPE가 만든 정책 후보 1건. Gateway를 거쳐 HEAL로 간다."""
     policy_id: str
     policy_type: PolicyType
     risk_level: RiskLevel
@@ -81,14 +117,20 @@ class PolicyCandidate:
     target_node: str | None = None
     target_pod: str | None = None
     target_namespace: str = "default"
-    priority: int = 5              # 1(높음) ~ 10(낮음)
+    priority: int = 5
     estimated_impact: str = ""
     rollback_possible: bool = True
     status: PolicyStatus = PolicyStatus.PENDING
     created_at: str = field(default_factory=utc_now_str)
     approved_at: str | None = None
-    approved_by: str | None = None  # "system:auto" 또는 관리자 ID
+    approved_by: str | None = None
+    status_reason: str | None = None
+    approval_deadline: str | None = None
+    feedback_deadline: str | None = None
     evidence: dict = field(default_factory=dict)
+    episode_id: str | None = None
+    action_params: dict = field(default_factory=dict)
+    execution: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -99,7 +141,6 @@ class PolicyCandidate:
 
     @staticmethod
     def from_dict(data: dict) -> "PolicyCandidate":
-        # JSONL 레코드(to_dict 출력) 복원용. 옛 레코드에 없는 필드는 기본값으로.
         return PolicyCandidate(
             policy_id=data["policy_id"],
             policy_type=PolicyType(data["policy_type"]),
@@ -116,7 +157,13 @@ class PolicyCandidate:
             created_at=data.get("created_at", utc_now_str()),
             approved_at=data.get("approved_at"),
             approved_by=data.get("approved_by"),
+            status_reason=data.get("status_reason"),
+            approval_deadline=data.get("approval_deadline"),
+            feedback_deadline=data.get("feedback_deadline"),
             evidence=data.get("evidence", {}) or {},
+            episode_id=data.get("episode_id"),
+            action_params=data.get("action_params", {}) or {},
+            execution=data.get("execution", {}) or {},
         )
 
 
@@ -127,6 +174,8 @@ class HealStatus(str, Enum):
     FAILED = "failed"
     ROLLED_BACK = "rolled_back"
     VERIFIED = "verified"
+    CANCELLED = "cancelled"
+    SKIPPED = "skipped"
 
 
 @dataclass

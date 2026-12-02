@@ -1,14 +1,14 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+import _isolate
 
 import tempfile
 import unittest
 
-# 운영 상태 파일(data/gateway-state.jsonl)에 쓰면 안 됨. 한번 오염되면 데몬 재시작 때
-# 더미 정책이 복원돼서 실행까지 된다. src.gateway import 전에 경로를 바꿔둔다.
 from src import config as _config
 _config.GATEWAY_STATE_PATH = os.path.join(
-    tempfile.mkdtemp(prefix="allocation-gw-test-"), "gateway-state.jsonl"
+    tempfile.mkdtemp(prefix="management-gw-test-"), "gateway-state.jsonl"
 )
 
 from src.models import PolicyCandidate, PolicyType, RiskLevel, PolicyStatus
@@ -74,10 +74,9 @@ class TestGatewayApprove(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_approve_already_approved(self):
-        # AUTO_APPROVED 상태에 approve 때리면 None
         gateway.submit(_make_policy(RiskLevel.LOW, "POL-B"))
-        result = gateway.approve("POL-B")
-        self.assertIsNone(result)
+        with self.assertRaises(gateway.InvalidTransition):
+            gateway.approve("POL-B")
 
 
 class TestGatewayReject(unittest.TestCase):
@@ -98,10 +97,10 @@ class TestGatewayGetReady(unittest.TestCase):
         _reset_store()
 
     def test_get_approved_ready(self):
-        gateway.submit(_make_policy(RiskLevel.LOW, "POL-C1"))    # AUTO_APPROVED
-        gateway.submit(_make_policy(RiskLevel.MEDIUM, "POL-C2")) # AWAITING_APPROVAL
-        gateway.approve("POL-C2", "admin")                        # → APPROVED
-        gateway.submit(_make_policy(RiskLevel.HIGH, "POL-C3"))   # AWAITING (미승인)
+        gateway.submit(_make_policy(RiskLevel.LOW, "POL-C1"))
+        gateway.submit(_make_policy(RiskLevel.MEDIUM, "POL-C2"))
+        gateway.approve("POL-C2", "admin")
+        gateway.submit(_make_policy(RiskLevel.HIGH, "POL-C3"))
 
         ready = gateway.get_approved_ready()
         ready_ids = {p.policy_id for p in ready}
@@ -116,7 +115,7 @@ class TestGatewayGetReady(unittest.TestCase):
 
         pending = gateway.get_pending_approvals()
         pending_ids = {p.policy_id for p in pending}
-        self.assertNotIn("POL-D1", pending_ids)  # AUTO_APPROVED
+        self.assertNotIn("POL-D1", pending_ids)
         self.assertIn("POL-D2", pending_ids)
         self.assertIn("POL-D3", pending_ids)
 
@@ -126,9 +125,9 @@ class TestGatewayMarkDone(unittest.TestCase):
     def setUp(self):
         _reset_store()
 
-    def test_mark_executing_and_done(self):
+    def test_claim_and_done(self):
         gateway.submit(_make_policy(RiskLevel.LOW, "POL-E"))
-        gateway.mark_executing("POL-E")
+        self.assertIsNotNone(gateway.claim_for_execution("POL-E"))
         with gateway._store_lock:
             self.assertEqual(gateway._store["POL-E"].status, PolicyStatus.EXECUTING)
 
@@ -141,6 +140,12 @@ class TestGatewayMarkDone(unittest.TestCase):
         gateway.mark_done("POL-F", success=False)
         with gateway._store_lock:
             self.assertEqual(gateway._store["POL-F"].status, PolicyStatus.FAILED)
+
+    def test_mark_done_failed_records_reason(self):
+        gateway.submit(_make_policy(RiskLevel.LOW, "POL-F2"))
+        gateway.mark_done("POL-F2", success=False, reason="pod not found: default/gone")
+        with gateway._store_lock:
+            self.assertEqual(gateway._store["POL-F2"].status_reason, "pod not found: default/gone")
 
 
 if __name__ == "__main__":
